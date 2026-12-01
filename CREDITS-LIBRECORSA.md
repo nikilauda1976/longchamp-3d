@@ -21,6 +21,18 @@ Les fichiers `lc/asphalt-*`, `lc/graviers*` et `lc/grillage.webp`, et les monopl
 
 **Usage non commercial.** Le grillage est sous licence CC BY-NC-SA 4.0 : la maquette qui l'affiche ne doit pas être vendue ni servir dans un produit payant. Pour un usage commercial, il faut remplacer `lc/grillage.webp` par une texture libre de droits.
 
+## Ciel, sols, feuillage et façades (Poly Haven, CC0)
+
+Toutes ces ressources viennent de [Poly Haven](https://polyhaven.com) et sont sous licence **CC0** (domaine public, usage libre, même commercial).
+
+| Élément | Fichier dans la maquette | Ressource Poly Haven | Modifications |
+|---|---|---|---|
+| Ciel de jour et éclairage d'ambiance | `lc/ciel.jpg`, `lc/ciel.hdr` | Kloofendal 48d Partly Cloudy (Pure Sky), Greg Zaal | Fond réduit à 4096 px, carte HDR 1k |
+| Herbe des pelouses | `lc/herbe.jpg`, `lc/herbe-nor.jpg` | Sparse Grass | Passée en niveaux de gris puis teintée par la maquette |
+| Béton des tribunes | `lc/beton.jpg`, `lc/beton-nor.jpg` | Brushed Concrete 04 | Recompressé |
+| Feuillage des arbres | `lc/feuilles.png`, `lc/feuillage.jpg` | Tree Small 02 (feuilles) | Rameaux détourés, posés sur fond vert sombre |
+| Enduit des façades | `lc/enduit.jpg` | Grey Plaster 02 | Recompressé ; fenêtres et toits dessinés par la maquette |
+
 ## Le circuit de Shanghai
 
 Le modèle « Shanghai International Circuit 2018 layout » de Sketchfab n'a pas été copié : il est extrait d'un jeu et porte des logos de marques. Il a seulement servi de référence visuelle. Les tribunes de la maquette (sièges colorés, toits en porte-à-faux sur poutres) sont dessinées par la maquette elle-même.

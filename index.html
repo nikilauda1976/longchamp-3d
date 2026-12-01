@@ -3019,6 +3019,7 @@ function setAmb(n) {
   scene.fog.color.setHex(a.fog); HEMI.color.setHex(a.hs); HEMI.groundColor.setHex(a.hg); HEMI.intensity = a.hi;
   sun.color.setHex(a.sc); sun.intensity = a.si; scene.traverse(o => { if (o.userData.cloud) o.material.color.setRGB(...a.ct); }); SUN_OFF.set(...a.off); renderer.toneMappingExposure = a.exp; LAMPS.visible = a.lamps; NIGHT_L.intensity = a.lamps ? 90 : 0; sun.castShadow = !a.lamps; // de nuit : pas d'ombres portées par la lune
   document.querySelectorAll('[data-amb]').forEach(b => b.setAttribute('aria-pressed', b.dataset.amb === n));
+  if (typeof skyApply === 'function' && SKYX) skyApply();
 }
 document.querySelectorAll('[data-amb]').forEach(b => b.onclick = () => setAmb(b.dataset.amb));
 
@@ -3647,6 +3648,136 @@ function carSkin(g) {
   if (wl.length === 4) { wl.forEach(w => w.rotation.order = 'YXZ'); g.userData.wheels = wl; }
 }
 gfxLoad();
+// ---------- ciel photographique (Poly Haven, CC0) : fond et éclairage d'ambiance de la scène, en journée ----------
+// « Kloofendal 48d Partly Cloudy (Pure Sky) » de Greg Zaal : fond 4096 px (JPG) et carte HDR 1k pour l'éclairage
+var SKYX = { bg: null, env: null };
+function skyApply() {
+  const day = ambName === 'jour' && !!SKYX.bg;
+  sky.visible = !day; scene.background = day ? SKYX.bg : null; scene.environment = day ? SKYX.env : null;
+  // le soleil de la photo (azimut 0,58 rad, hauteur 48°) est tourné vers celui de la scène
+  const az = Math.atan2(SUN_OFF.z, SUN_OFF.x), rot = az - 0.581;
+  scene.backgroundRotation.set(0, rot, 0); scene.environmentRotation.set(0, rot, 0); scene.environmentIntensity = .6;
+  if (day) { HEMI.intensity = .5; scene.fog.color.setHex(0xc4d3e6); }
+  scene.traverse(o => { if (o.userData.cloud) o.visible = !day; });
+}
+async function skyLoad() {
+  try {
+    const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js');
+    const [bg, hdr] = await Promise.all([new THREE.TextureLoader().loadAsync('lc/ciel.jpg'), new RGBELoader().loadAsync('lc/ciel.hdr')]);
+    bg.mapping = THREE.EquirectangularReflectionMapping; bg.colorSpace = THREE.SRGBColorSpace;
+    hdr.mapping = THREE.EquirectangularReflectionMapping;
+    const pm = new THREE.PMREMGenerator(renderer); SKYX.env = pm.fromEquirectangular(hdr).texture; pm.dispose(); hdr.dispose();
+    SKYX.bg = bg; skyApply();
+  } catch (e) { console.warn('ciel Poly Haven indisponible', e); }
+}
+skyLoad();
+// ---------- sols et béton (Poly Haven, CC0) : herbe « Sparse Grass » passée en gris puis teintée, béton « Brushed Concrete 04 » ----------
+// projection triplanaire : la texture suit les 3 axes du monde, sans étirement sur les faces verticales
+function triplanar(m, tile) {
+  chainShader(m, 'tri' + tile, sh => {
+    sh.vertexShader = 'varying vec3 vTpP; varying vec3 vTpN;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+{ vec4 tp = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  tp = instanceMatrix * tp;
+#endif
+  vTpP = (modelMatrix * tp).xyz; vTpN = normalize(mat3(modelMatrix) * objectNormal); }`);
+    sh.fragmentShader = 'varying vec3 vTpP; varying vec3 vTpN;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+{ vec3 bw = pow(abs(normalize(vTpN)), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+  vec4 tc = texture2D(map, vTpP.zy / ${tile.toFixed(2)}) * bw.x + texture2D(map, vTpP.xz / ${tile.toFixed(2)}) * bw.y + texture2D(map, vTpP.xy / ${tile.toFixed(2)}) * bw.z;
+  diffuseColor *= tc; }
+#endif`);
+  });
+}
+async function groundLoad() {
+  const TL = new THREE.TextureLoader(), an = renderer.capabilities.getMaxAnisotropy();
+  const tex = (f, srgb = true) => TL.loadAsync('lc/' + f).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
+  try {
+    const [grass, grassN, con] = await Promise.all([tex('herbe.jpg'), tex('herbe-nor.jpg', false), tex('beton.jpg')]);
+    const seen = new Set();
+    scene.traverse(o => { if (!o.isMesh) return; const m = o.material; if (!m || Array.isArray(m) || seen.has(m)) return; seen.add(m);
+      const hex = m.color ? m.color.getHex() : -1;
+      if (m.map === texGrass || m.map === texLawn || hex === 0x7cc65a) {
+        if (m.map === texGrass) m.color.setHex(0x7fae56); else if (m.map === texLawn) m.color.setHex(0x8cbd5e);
+        m.map = grass; m.normalMap = grassN; m.normalScale = new THREE.Vector2(.8, .8); m.roughness = 1; worldUV(m, 2.6); m.needsUpdate = true;
+      } else if (hex === 0xdfe2e8 && !m.map && !m.vertexColors) { // gradins des tribunes
+        m.map = con; m.color.setHex(0xf2f2f2); m.roughness = .9; triplanar(m, 3); m.needsUpdate = true;
+      }
+    });
+    // pelouses et sous-bois des décors OpenStreetMap et stylisé : surfaces plates vertes, sans les arbres
+    for (let k = 0; k < 60 && !ENV.osm.children.length; k++) await new Promise(r => setTimeout(r, 500)); // le décor OSM se construit après coup
+    const flat = o => { const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); return !o.isInstancedMesh && !(o.material && o.material.transparent); };
+    const tuned = new Set();
+    [ENV.osm, ENV.styl].forEach(G => G.traverse(o => { if (!o.isMesh || !flat(o)) return; const m = o.material; if (!m || Array.isArray(m) || tuned.has(m) || !m.color || m.map === grass) return;
+      if (m.map) { // texture dessinée (pelouse OSM) : on garde sa couleur moyenne
+        const im = m.map.image; if (!im || im.tagName !== 'CANVAS') return;
+        const d = im.getContext('2d').getImageData(0, 0, im.width, im.height).data; let r = 0, g = 0, b = 0, n = 0; for (let k = 0; k < d.length; k += 64) { r += d[k]; g += d[k + 1]; b += d[k + 2]; n++; }
+        if (!(g > r * 1.15 && g > b * 1.15)) return; m.color.setRGB(r / n / 255, g / n / 255, b / n / 255, THREE.SRGBColorSpace).multiply(m.color);
+      }
+      const c = m.color; if (!(c.g > c.r * 1.15 && c.g > c.b * 1.15)) return; tuned.add(m);
+      c.multiplyScalar(.9); m.map = grass; m.normalMap = grassN; m.normalScale = new THREE.Vector2(.8, .8); m.roughness = 1; worldUV(m, 2.6); m.needsUpdate = true; }));
+    // eau (lacs, Seine, ruisseaux) : surface lisse qui reflète le ciel photographique
+    const wet = new Set(); scene.traverse(o => { const m = o.material; if (!o.isMesh || !m || Array.isArray(m) || wet.has(m) || !m.color) return; if (m.color.getHex() === 0x3b8fd6) { wet.add(m); m.color.setHex(0x3d5f6e); m.roughness = .06; m.metalness = .35; m.envMapIntensity = 1.2; m.needsUpdate = true; } });
+  } catch (e) { console.warn('textures de sol indisponibles', e); }
+}
+groundLoad();
+// ---------- arbres : feuillage photographique (Poly Haven « Tree Small 02 », CC0) ----------
+// le houppier garde sa forme ; il reçoit une texture de feuilles et 3 « cartes » de rameaux détourés qui dépassent du volume
+async function treesLoad() {
+  const TL = new THREE.TextureLoader();
+  try {
+    const [cardT, volT] = await Promise.all([TL.loadAsync('lc/feuilles.png'), TL.loadAsync('lc/feuillage.jpg')]);
+    [cardT, volT].forEach(t => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; });
+    for (let k = 0; k < 60 && !ENV.osm.children.length; k++) await new Promise(r => setTimeout(r, 500));
+    const cardM = new THREE.MeshStandardMaterial({ map: cardT, alphaTest: .45, side: THREE.DoubleSide, roughness: .85, color: 0xe6f0d8 });
+    const volM = new Map(), crowns = [];
+    scene.traverse(o => { if (o.isInstancedMesh && o.material && o.material.vertexColors && !o.geometry.attributes.uv && o.count > 0) crowns.push(o); });
+    crowns.forEach(o => {
+      if (!volM.has(o.material)) { const m = o.material; m.map = volT; m.color.setScalar(1.45); triplanar(m, 0.9); m.needsUpdate = true; volM.set(m, 1); }
+      const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox, c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+      const w = Math.max(sz.x, sz.z) * 1.12, h = sz.y * 1.1, parts = [];
+      for (let a = 0; a < 3; a++) { const p = new THREE.PlaneGeometry(w, h); const uv = p.attributes.uv; const rep = Math.max(1.5, w / 2.2); for (let i = 0; i < uv.count; i++) { uv.setX(i, uv.getX(i) * rep); uv.setY(i, uv.getY(i) * (h / w) * .5 * rep); } p.rotateY(a * Math.PI / 3); p.translate(c.x, c.y, c.z); parts.push(p); }
+      const cg = mergeGeometries(parts), ci = new THREE.InstancedMesh(cg, cardM, o.count);
+      ci.instanceMatrix.array.set(o.instanceMatrix.array.subarray(0, o.count * 16)); ci.instanceMatrix.needsUpdate = true;
+      ci.receiveShadow = true; ci.castShadow = false; ci.frustumCulled = false; ci.userData.noDrape = true; o.parent.add(ci);
+    });
+  } catch (e) { console.warn('feuillage indisponible', e); }
+}
+treesLoad();
+// ---------- façades : enduit (Poly Haven « Grey Plaster 02 », CC0) + fenêtres dessinées par le shader, toits zinc ----------
+// étages de 3,2 m, travées de 3,1 m ; les vitres reflètent le ciel photographique
+function facade(m, plaster) {
+  chainShader(m, 'facade', sh => {
+    sh.uniforms.uPl = { value: plaster };
+    sh.vertexShader = 'varying vec3 vFcP; varying vec3 vFcN;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+{ vec4 fp = vec4(transformed, 1.0); vFcP = (modelMatrix * fp).xyz; vFcN = normalize(mat3(modelMatrix) * objectNormal); }`);
+    sh.fragmentShader = 'uniform sampler2D uPl; varying vec3 vFcP; varying vec3 vFcN; float fcWin = 0.0;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{ vec3 n = normalize(vFcN); vec3 bw = pow(abs(n), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+  vec3 pl = texture2D(uPl, vFcP.zy / 2.5).rgb * bw.x + texture2D(uPl, vFcP.xz / 2.5).rgb * bw.y + texture2D(uPl, vFcP.xy / 2.5).rgb * bw.z;
+  diffuseColor.rgb *= mix(vec3(1.0), pl * 1.4, 0.75);
+  if (abs(n.y) < 0.45) {
+    float u = abs(n.x) > abs(n.z) ? vFcP.z : vFcP.x;
+    vec2 c = vec2(fract(u / 3.1), fract(vFcP.y / 3.2));
+    fcWin = step(0.24, c.x) * step(c.x, 0.76) * step(0.3, c.y) * step(c.y, 0.86);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.07, 0.09), fcWin);
+    diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - step(0.06, c.y)); // corniche à chaque étage
+  } else if (n.y > 0.6) diffuseColor.rgb *= vec3(0.6, 0.64, 0.69); // toits en zinc
+}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, fcWin);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.5, fcWin);');
+  });
+}
+async function facadesLoad() {
+  try {
+    const pl = await new THREE.TextureLoader().loadAsync('lc/enduit.jpg'); pl.wrapS = pl.wrapT = THREE.RepeatWrapping; pl.colorSpace = THREE.SRGBColorSpace; pl.anisotropy = 4;
+    for (let k = 0; k < 60 && !ENV.osm.children.length; k++) await new Promise(r => setTimeout(r, 500));
+    const done = new Set(), want = [];
+    ENV.osm.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.castShadow && o.material && o.material.vertexColors) want.push(o.material); }); // bâtiments OSM
+    scene.traverse(o => { const m = o.material; if (o.isMesh && m && !Array.isArray(m) && m.color && !m.map && [0xece4d6, 0xe9e1d2].includes(m.color.getHex())) want.push(m); }); // bâtiments du plan et de l'hippodrome
+    want.forEach(m => { if (done.has(m)) return; done.add(m); facade(m, pl); });
+  } catch (e) { console.warn('façades indisponibles', e); }
+}
+facadesLoad();
 // ================== INSTALLATIONS : étiquettes 3D et fiches descriptives ==================
 const TXT = {
   gate: n => [`Porte ${n}`, 'Accès public', `Entrée du public : contrôle des billets (QR code), palpation de sécurité et tourniquets. Une porte de ce type absorbe 6 000 à 8 000 personnes par heure. Billetterie et consigne à côté.`],
