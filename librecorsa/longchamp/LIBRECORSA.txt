@@ -1,0 +1,24 @@
+CIRCUIT PARISLONGCHAMP POUR LIBRECORSA
+Maquette conceptuelle non officielle, 6,20 km.
+
+FICHIERS
+- longchamp.glb : la piste au format « circuit Blender » de LibreCorsa (mètres, Y vers le haut)
+  Road (piste, 8 bandes en travers), Kerb_L/R (vibreurs, +1 cm), Grass_L/R, Gravel_L/R, Wall_L/R (murs 1,25 m), PitLane,
+  Track_Centreline (ligne centrale fermée), Track_Start (ligne de départ, sens de la course), Track_PitLane, Terrain (relief IGN, décor)
+- longchamp.json : les réglages du circuit (nom, lieu, altitude, stands, crédits)
+
+DANS L'APPLICATION LIBRECORSA (ordinateur, sans rien installer d'autre)
+1. Télécharger l'application de bureau sur librecorsa.org.
+2. Créer un dossier « longchamp » dans Documents/LibreCorsa/import et y mettre longchamp.glb et longchamp.json.
+3. Ouvrir le panneau Mods, rubrique « Convert from another game » : le dossier apparaît, appuyer sur Convert.
+   La première fois, l'application propose de télécharger ses outils de conversion (≈ 200 Mo).
+   La conversion prend 10 à 20 minutes : l'IA calcule ses trajectoires en roulant de vrais tours.
+4. Appuyer sur « Restart now » : le circuit est dans le jeu, avec la physique de LibreCorsa, le retour de force du volant et l'IA.
+
+EN LIGNE DE COMMANDE (dans une copie du dépôt LibreCorsa)
+npm run mod -- import blender-track chemin/vers/le/dossier
+
+LIMITES
+Seules la piste, ses abords et le relief sont exportés : pas de tribunes, d'arbres ni de bâtiments.
+Le site librecorsa.org n'accepte pas les mods : le circuit se joue dans l'application de bureau.
+Laps sur un circuit mod : chronos locaux seulement (pas de classement en ligne).

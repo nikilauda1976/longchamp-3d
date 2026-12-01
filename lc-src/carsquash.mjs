@@ -1,0 +1,10 @@
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { weld, simplify, meshopt, prune, dedup } from '@gltf-transform/functions';
+import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
+await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
+const doc = await io.read(process.argv[2]);
+await doc.transform(dedup(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: +process.argv[4], error: +(process.argv[5] || 0.0008) }), prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+let tris = 0; for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) tris += (p.getIndices()?.getCount() || 0) / 3;
+await io.write(process.argv[3], doc); console.log('triangles', tris);

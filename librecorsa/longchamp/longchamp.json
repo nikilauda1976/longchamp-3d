@@ -1,0 +1,16 @@
+{
+  "name": "Circuit ParisLongchamp",
+  "layout": "Grand Prix (concept)",
+  "country": "France",
+  "city": "Paris",
+  "baseAltitudeM": 35,
+  "pitboxes": 20,
+  "description": "Concept non officiel : 6,20 km dans le Bois de Boulogne, autour de l'hippodrome de ParisLongchamp, sur les routes existantes élargies.",
+  "credit": {
+    "title": "Circuit ParisLongchamp (maquette conceptuelle)",
+    "author": "Maquette Circuit ParisLongchamp",
+    "url": "https://nikilauda1976.github.io/longchamp-3d/",
+    "license": "Usage personnel",
+    "note": "Relief : IGN RGE ALTI (Licence Ouverte Etalab 2.0). Tracé : OpenStreetMap (ODbL). Projet sans lien avec la FIA, Formula 1, France Galop ni la Ville de Paris."
+  }
+}
