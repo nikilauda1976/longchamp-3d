@@ -695,6 +695,7 @@ const slopeLim = (a, d) => { const n = a.length; for (let pass = 0; pass < 3; pa
   { const ks = WIDTH_KEYS.map((k, n) => ({ i: nearestIdx0(W([k[0], k[1]])), w: ROADW[n] })).sort((a, b) => a.i - b.i); for (let n = 0; n < ks.length; n++) { const a = ks[n], b = ks[(n + 1) % ks.length]; for (let i = a.i; i !== b.i; i = (i + 1) % NS) ROAD[i] = a.w; } }
   const st = nearestIdx0(W([305, 918])), w = new Float32Array(NS).fill(14);
   for (let j = -260; j <= 60; j++) w[(st + j + NS) % NS] = 15;
+  { const ix = nearestIdx0(W([334, 847.5])); for (let j = -45; j <= 30; j++) w[(ix + j + NS) % NS] = 19; } // sortie des stands : 19 m de large là où la voie rejoint la piste (raccords progressifs)
   const sm = (a, r) => { const c = a.slice(); for (let i = 0; i < NS; i++) { let t = 0; for (let j = -r; j <= r; j++) t += c[(i + j + NS) % NS]; a[i] = t / (2 * r + 1); } };
   sm(w, 25); for (let i = 0; i < NS; i++) HW[i] = w[i] / 2;
   // murs à distance fixe : 3 m d'accotement, 7 m de dégagement à l'extérieur des vrais virages (raccords sur 60 m)
@@ -786,10 +787,11 @@ const pitCurve = (() => {
       if (last > 0) b0 = (iE + last + 14) % NS;
     }
   }
+  { const ix = nearestIdx(W([334, 847.5])); b0 = (ix + 8) % NS; } // sortie juste après la passerelle OP1, dans le virage qui suit la ligne droite
   const stop = T1V_INFO ? b1 : b0; // voie parallèle à la piste jusqu'à la bretelle de sortie
   const nPar = (stop - a1 + NS) % NS - (T1V_INFO ? 8 : 30);
   for (let k = 10; k < nPar; k += 15) { const i = (a1 + k) % NS; par.push(edge(i, sS * (HW[i] + LANE))); }
-  Object.assign(PIT_ENTRY, { i: a0, side: sS }); Object.assign(PIT_EXIT, { i: b0, side: sE, from: (iE + 40) % NS, lane: T1V_INFO ? (iE + 40) % NS : (b0 - 30 + NS) % NS });
+  Object.assign(PIT_ENTRY, { i: a0, side: sS }); Object.assign(PIT_EXIT, { i: b0, side: sE, from: (b0 - 45 + NS) % NS, lane: (b0 - 30 + NS) % NS });
   const pts = [edge(a0, sS * (HW[a0] - 3)), edge(a1, sS * (HW[a1] + 5)), ...par, ...(T1V_INFO ? [edge(b1, sE * (HW[b1] + 5))] : []), edge(b0, sE * (HW[b0] - 3))];
   return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 })();
@@ -915,7 +917,7 @@ stage('vibreurs');
   const geos = [];
   for (const s of [1, -1]) {
     const on = new Uint8Array(NS);
-    { const raw = new Uint8Array(NS); for (let i = 0; i < NS; i++) raw[i] = Math.abs(K[i]) > 1 / 450 ? 1 : 0; for (let i = 0; i < NS; i++) { let c = 0; for (let j = -5; j <= 5; j++) c += raw[(i + j + NS) % NS]; if (c >= 7) for (let j = -22; j <= 12; j++) on[(i + j + NS) % NS] = 1; } } // virages rapides compris (rayon < 450 m), vibreurs prolongés 44 m avant l'entrée
+    { const raw = new Uint8Array(NS); for (let i = 0; i < NS; i++) raw[i] = Math.abs(K[i]) > 1 / 450 && !(s === PIT_EXIT.side && idxDist(i, (PIT_EXIT.i - 18 + NS) % NS) <= 22) ? 1 : 0; for (let i = 0; i < NS; i++) { let c = 0; for (let j = -5; j <= 5; j++) c += raw[(i + j + NS) % NS]; if (c >= 7) for (let j = -22; j <= 12; j++) on[(i + j + NS) % NS] = 1; } } // virages rapides compris (rayon < 450 m), vibreurs prolongés 44 m avant l'entrée
     let i0 = -1;
     for (let k = 0; k <= NS; k++) {
       const i = k % NS, o = k < NS && on[i];
@@ -1354,7 +1356,7 @@ const PITVIEW = {};
     const sE = PIT_EXIT.side, A = [], B = [], gs = [];
     for (let i = PIT_EXIT.from; i !== PIT_EXIT.lane; i = (i + 1) % NS) { const a = at(i, sE * (HW[i] + 2.6), 0), b = at((i + 1) % NS, sE * (HW[(i + 1) % NS] + 2.6), 0), l = a.distanceTo(b); const g = new THREE.BoxGeometry(.6, .9, l + .05); g.applyMatrix4(new THREE.Matrix4().lookAt(a, b, new THREE.Vector3(0, 1, 0))); g.translate((a.x + b.x) / 2, .45, (a.z + b.z) / 2); gs.push(g); }
     if (gs.length) mesh(mergeGeometries(gs), new THREE.MeshStandardMaterial({ color: 0xe8e8ea, roughness: .8 }), { cast: true });
-    for (let k = -15; k <= (CHIC ? 110 : 45); k++) { const i = (PIT_EXIT.i + k + NS) % NS; A.push(at(i, sE * (HW[i] - 3.4), .145)); B.push(at(i, sE * (HW[i] - 3.75), .145)); } // ligne continue : la voiture qui sort reste de son côté sur ≈ 220 m, comme à Montréal
+    for (let k = -15; k <= 45; k++) { const i = (PIT_EXIT.i + k + NS) % NS; A.push(at(i, sE * (HW[i] - 3.4), .145)); B.push(at(i, sE * (HW[i] - 3.75), .145)); } // ligne continue : la voiture qui sort reste de son côté sur ≈ 220 m, comme à Montréal
     mesh(strip(sE > 0 ? A : B, sE > 0 ? B : A, A.map((_, k) => k), { up: true }), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .6 }));
   }
   { // muret des stands : béton 1,2 m + grillage de 4 m entre la piste et la voie des stands, et passerelles des écuries côté voie
@@ -3267,7 +3269,7 @@ async function buildLibreCorsa() {
   band('Road', mat.road, i => -HW[i], i => HW[i], () => true, 0, 8);
   for (const s of [1, -1]) {
     const L = s > 0 ? 'L' : 'R', gap = s > 0 ? gapL : gapR, off = s > 0 ? offL : offR;
-    band('Kerb_' + L, mat.kerb, i => s * HW[i], i => s * (HW[i] + 1.6), i => kerb[i], .01, 2);
+    band('Kerb_' + L, mat.kerb, i => s * HW[i], i => s * (HW[i] + 1.6), i => kerb[i] && !(s === PIT_EXIT.side && idxDist(i, (PIT_EXIT.i - 18 + NS) % NS) <= 22), .01, 2);
     band('Grass_' + L, mat.grass, i => s * (HW[i] + (kerb[i] ? 1.6 : 0)), i => { const g = GRV[i] === s ? (GRV0[i] || HW[i] + GRV_IN) : null; return g ? s * g : wallLat(s)(i); }, i => !gap[i] && off[i] - .7 > HW[i] + 1.7, -.02, 2);
     band('Gravel_' + L, mat.gravel, i => s * (GRV0[i] || HW[i] + GRV_IN), wallLat(s), i => GRV[i] === s, -.03, 2);
     // mur : face verticale de 1,25 m, tournée vers la piste
