@@ -876,6 +876,20 @@ const RUN = new Int8Array(NS), RUNW = new Float32Array(NS), RUNOFFS = [], TECZ =
   }
   console.log('échappatoires : ' + RUNOFFS.length + ' virages, ' + RUNOFFS.reduce((a, r) => a + r.area, 0) + ' m² gagnés');
 }
+// ---------- virage de la tribune Gasly façon Bakou : murs à 2,5 m du bord, pas de bac à graviers, Tecpro à l'extérieur ----------
+const BAKU = new Uint8Array(NS);
+{
+  const c = nearestIdx(W([1738, 298]));
+  for (let j = -85; j <= 85; j++) BAKU[(c + j + NS) % NS] = 1;
+  const want = new Float32Array(NS);
+  for (const [arr, gap, s] of [[offL, gapL, 1], [offR, gapR, -1]]) {
+    for (let i = 0; i < NS; i++) want[i] = BAKU[i] && !gap[i] ? Math.min(arr[i], HW[i] + 2.5) : arr[i];
+    // raccord doux sur 40 m de part et d'autre
+    for (let j = 1; j <= 20; j++) for (const e of [(c - 85 - j + NS) % NS, (c + 85 + j) % NS]) want[e] = Math.min(arr[e], HW[e] + 2.5 + (arr[e] - HW[e] - 2.5) * j / 20);
+    for (let i = 0; i < NS; i++) arr[i] = want[i];
+  }
+  for (let i = 0; i < NS; i++) if (BAKU[i]) { RUN[i] = 0; let k = 0; for (let j = -12; j <= 12; j++) k += K[(i + j + NS) % NS]; if (Math.abs(k) > 25 / 300) TECZ[i] = k > 0 ? 1 : -1; }
+}
 const at = (i, lat, y) => new THREE.Vector3(P[i].x + NL[i].x * lat, y, P[i].z + NL[i].z * lat);
 const VS = Array.from({ length: NS }, (_, i) => i * STEP);
 
@@ -987,7 +1001,7 @@ stage('degag');
           gv.push(band(g0, i => off(i) - .7, .125));
           r.forEach(i => { if (off(i) - .7 > g0(i) + .5) { GRV[i] = s; GRV0[i] = g0(i); } });
         } r = []; };
-      for (let k = 0; k <= NS; k++) { const i = k % NS; const gap = s > 0 ? gapL[i] : gapR[i]; if (k < NS && !gap && !ESC[i] && !URBAIN && (outerNear(i, s, 1 / 120, 22) || RUN[i] === s) && (s > 0 ? offL[i] : offR[i]) - .7 > HW[i] + GRV_IN + 1) r.push(i); else flush(); }
+      for (let k = 0; k <= NS; k++) { const i = k % NS; const gap = s > 0 ? gapL[i] : gapR[i]; if (k < NS && !gap && !ESC[i] && !URBAIN && !BAKU[i] && (outerNear(i, s, 1 / 120, 22) || RUN[i] === s) && (s > 0 ? offL[i] : offR[i]) - .7 > HW[i] + GRV_IN + 1) r.push(i); else flush(); }
     }
     texGravel.repeat.set(1, 1);
     if (gv.length) mesh(mergeGeometries(gv), new THREE.MeshStandardMaterial({ map: texGravel, roughness: 1 }), { to: scene });
@@ -1497,7 +1511,14 @@ function grandstand(a, b, depth, name, toward, base = 0) {
   const h = Math.atan2(d.x, d.z);
   const lx = new THREE.Vector3(d.z, 0, -d.x); // axe local x
   const sgn = (toward || P[ti].clone().sub(mid)).dot(lx) > 0 ? 1 : -1; // côté piste en x local
-  { const why = standRule(mid, d, lx.clone().multiplyScalar(sgn), depth, base, len, ti); if (why) { STAND_REJ.push({ name, why, len: Math.round(len) }); return false; } }
+  let bakuSh = null, a0 = a, b0 = b;
+  if (BAKU[ti]) { // virage façon Bakou : la tribune vient se coller au grillage
+    // marge la plus faible le long de la façade avant (la tribune est droite, la piste courbe)
+    const q = lx.clone().multiplyScalar(sgn); let m = Infinity;
+    for (let u = -len / 2; u <= len / 2 + .01; u += Math.max(2, len / 20)) { const p = mid.clone().setY(0).addScaledVector(d, u).addScaledVector(q, depth / 2), i = nearestIdx(p), lt = p.clone().sub(P[i]).dot(NL[i]); m = Math.min(m, Math.abs(lt) - ((lt > 0 ? offL[i] : offR[i]) + 3.5)); }
+    if (m > .5) { const sh = q.clone().multiplyScalar(m); a0 = a; b0 = b; a = a.clone().add(sh); b = b.clone().add(sh); mid.add(sh); bakuSh = sh; }
+  }
+  { let why = standRule(mid, d, lx.clone().multiplyScalar(sgn), depth, base, len, ti); if (why && bakuSh) { mid.sub(bakuSh); a = a0; b = b0; bakuSh = null; why = standRule(mid, d, lx.clone().multiplyScalar(sgn), depth, base, len, ti); } if (why) { STAND_REJ.push({ name, why, len: Math.round(len) }); return false; } } // avancée refusée : la tribune reste à sa place
   mid.y = base; const M = new THREE.Matrix4().makeRotationY(h).setPosition(mid);
   const rows = Math.max(4, Math.round(depth / 2.4)), rd = depth / rows;
   const box = (sx, sy, sz, x, y, z, arr) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); g.applyMatrix4(M); arr.push(g); };
